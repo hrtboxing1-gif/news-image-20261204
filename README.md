@@ -1,44 +1,40 @@
-# The World Today — 4 December 2026 in One Image
+# The World Today: Friday 4 December 2026
 
-[![make.fun · news-image-20261204](https://make.fun/badge/news-image-20261204.svg)](https://make.fun/bounty/news-image-20261204?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261204)
-[![rank](https://make.fun/badge/news-image-20261204/hrtboxing1-gif/news-image-20261204/rank.svg)](https://make.fun/bounty/news-image-20261204/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261204)
-[![reward](https://make.fun/badge/news-image-20261204/hrtboxing1-gif/news-image-20261204/reward.svg)](https://make.fun/bounty/news-image-20261204?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261204)
+[![make.fun](https://make.fun/badge/news-image-20261204.svg)](https://make.fun/c/news-image-20261204/)
+[![rank](https://make.fun/badge/news-image-20261204/hrtboxing1-gif/news-image-20261204/rank.svg)](https://make.fun/c/news-image-20261204/)
+[![reward](https://make.fun/badge/news-image-20261204/hrtboxing1-gif/news-image-20261204/reward.svg)](https://make.fun/c/news-image-20261204/)
 
-A newspaper front page that sums up 4 December 2026's world news in a
-single 1024×1024 image.
+One image that sums up the world's news of Friday 4 December 2026, drawn
+as a newspaper front page. Entry for the make.fun bounty
+news-image-20261204, see the competition page at
+https://make.fun/c/news-image-20261204/
 
-Lead story: Kyiv mourns as Russian strikes kill at least 13 — the third
-straight day of daytime attacks, including four dead at the Obolon
-shopping mall; President Zelenskyy appeals for more interceptor
-missiles. Also covered: Nvidia chief Jensen Huang tells a hearing that
-the company's chips have been smuggled into China; the strongest
-El Niño on record is set to shape winter weather around the world;
-South Korea's former first lady Kim Keon Hee is sentenced to five
-years in prison; and Bitcoin suffers its biggest single-day sell-off
-in four years.
+## The five stories
 
-## Run it
+1. Kyiv mourns as Russian strikes kill at least 13, on a third straight
+   day of daytime attacks.
+2. Nvidia chief Jensen Huang tells a US Senate hearing that computers
+   carrying Nvidia chips were smuggled into China.
+3. The strongest El Niño on record is set to last until March 2027.
+4. South Korea's top court upholds a five-year prison term for former
+   first lady Kim Keon Hee.
+5. Bitcoin suffers its biggest single-day sell-off in four years.
 
-```sh
-python3 main.py
-```
+## How to run it
 
-This writes `entry.png` to `/output` (or to `$MAKEFUN_OUTPUT_DIR` when
-set). It uses only the Python standard library — no network, no
-third-party packages — and is deterministic: repeated runs produce
-byte-identical output.
+Run the program from the repository root with Python 3 and Pillow
+installed, for example with the command python3 main.py. It writes the
+front page to out/entry.png. Set MAKEFUN_OUTPUT_DIR to choose another
+output folder. The program needs no network and reads no clock and no
+random numbers, so running it twice writes byte-identical output.
 
-## Rebuild the image
+## Layout
 
-```sh
-python3 tools/generate_image.py
-```
+The program draws the page with Pillow: a masthead, the date line, a lead
+story on Kyiv, and four more stories in a two-by-two grid, then a footer
+line. The drawing code lives in tools/generate_image.py and the entry
+point is main.py. The finished image is a 1024 by 1024 PNG under 1 MiB.
 
-This re-renders the front page with Pillow and rewrites
-`assets/entry.png.b64`.
+## License
 
-## Bounty
-
-https://make.fun/bounty/news-image-20261204
-
-Referral code: `d5a50dzy`
+MIT License, see LICENSE.

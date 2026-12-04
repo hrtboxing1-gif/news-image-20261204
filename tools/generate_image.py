@@ -1,187 +1,257 @@
-#!/usr/bin/env python3
-"""Build tool for the make.fun news-image entry.
+"""Draw the one-page newspaper front page for 4 December 2026.
 
-Renders a 1024x1024 newspaper front page summarising 4 December 2026
-world news, and writes it as base64 text to assets/entry.png.b64
-(plus a local preview PNG at assets/entry.png, which is git-ignored).
-
-This is a build tool only. The graded entrypoint is main.py, which
-decodes the .b64 file with the standard library only.
+The module builds a fixed 1024 by 1024 PNG with Pillow. Every input is a
+constant in this file: no clock, no random numbers, no network, so running
+it twice produces byte-identical output.
 """
-import base64
-import io
-from pathlib import Path
+
+import hashlib
+import os
 
 from PIL import Image, ImageDraw, ImageFont
 
-REPO = Path(__file__).resolve().parent.parent
-W, H = 1024, 1024
+WIDTH = 1024
+HEIGHT = 1024
+MARGIN = 48
+CONTENT_WIDTH = WIDTH - 2 * MARGIN
+
 PAPER = (247, 241, 222)
-INK = (17, 17, 17)
-MUTED = (70, 66, 58)
-RED = (176, 30, 30)
-NAVY = (26, 58, 107)
-RULE = (17, 17, 17)
-LIGHT_RULE = (150, 142, 125)
+INK = (26, 26, 26)
+RED = (163, 22, 33)
+BLUE = (31, 78, 121)
+GREY = (96, 92, 78)
+FAINT = (210, 202, 180)
 
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SERIF_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+DATE_LINE = "Friday 4 December 2026"
+MASTHEAD = "THE WORLD TODAY"
+TAGLINE = "Five stories  -  One day  -  The world in a single page"
+CHINESE_TAG = "环球要闻头版"
+
+SERIF_BOLD_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+SERIF_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+SANS_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+SANS_BOLD_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+CJK_PATH = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+
+# Each story is one kicker, one headline and one summary sentence.
+STORIES = [
+    {
+        "kicker": "LEAD STORY  -  KYIV",
+        "headline": "Kyiv mourns as Russian strikes kill at least 13",
+        "deck": "Third straight day of daytime attacks: four dead at "
+                "Obolon mall",
+        "summary": "Russia struck Kyiv on its day of mourning, killing at "
+                   "least 13 people in a third straight day of daytime "
+                   "attacks, including four at the Obolon shopping mall. "
+                   "President Volodymyr Zelenskyy appealed for more "
+                   "interceptor missiles.",
+    },
+    {
+        "kicker": "UNITED STATES",
+        "headline": "Huang admits Nvidia chips smuggled into China",
+        "deck": "",
+        "summary": "Nvidia chief Jensen Huang told a US Senate hearing "
+                   "that computers carrying Nvidia chips had been "
+                   "smuggled into China.",
+    },
+    {
+        "kicker": "CLIMATE",
+        "headline": "Strongest El Niño on record to March 2027",
+        "deck": "",
+        "summary": "The strongest El Niño ever recorded is set to last "
+                   "until March 2027, the United Nations said, shaping "
+                   "winter weather around the world.",
+    },
+    {
+        "kicker": "SOUTH KOREA",
+        "headline": "Court upholds five-year term for Kim Keon Hee",
+        "deck": "",
+        "summary": "South Korea's top court has upheld a five-year prison "
+                   "term for former first lady Kim Keon Hee.",
+    },
+    {
+        "kicker": "MARKETS",
+        "headline": "Bitcoin's biggest one-day sell-off in four years",
+        "deck": "",
+        "summary": "Bitcoin suffered its biggest single-day sell-off in "
+                   "four years.",
+    },
+]
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+def load_font(path, size, ttc_index=None):
+    """Return a TrueType font, or Pillow's built-in font as a fallback."""
+    try:
+        if ttc_index is None:
+            return ImageFont.truetype(path, size)
+        return ImageFont.truetype(path, size, index=ttc_index)
+    except (OSError, IOError):
+        return ImageFont.load_default()
 
 
-def wrap(draw, text, fnt, max_width):
-    """Greedy word wrap returning a list of lines that fit max_width."""
+def serif_bold(size):
+    return load_font(SERIF_BOLD_PATH, size)
+
+
+def serif(size):
+    return load_font(SERIF_PATH, size)
+
+
+def sans(size):
+    return load_font(SANS_PATH, size)
+
+
+def sans_bold(size):
+    return load_font(SANS_BOLD_PATH, size)
+
+
+def cjk(size):
+    return load_font(CJK_PATH, size, ttc_index=2)
+
+
+def text_width(draw, text, font):
+    return draw.textlength(text, font=font)
+
+
+def wrap_text(draw, text, font, max_width):
+    """Greedy word wrap: split on spaces and pack lines to max_width."""
     words = text.split()
-    lines, cur = [], ""
+    lines = []
+    current = ""
     for word in words:
-        trial = (cur + " " + word).strip()
-        if draw.textlength(trial, font=fnt) <= max_width:
-            cur = trial
+        trial = word if not current else current + " " + word
+        if text_width(draw, trial, font) <= max_width:
+            current = trial
         else:
-            if cur:
-                lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
     return lines
 
 
-def draw_wrapped(draw, x, y, text, fnt, max_width, fill=INK, spacing=4):
-    lines = wrap(draw, text, fnt, max_width)
-    for line in lines:
-        draw.text((x, y), line, font=fnt, fill=fill)
-        y += fnt.size + spacing
+def draw_centered(draw, y, text, font, fill=INK):
+    """Draw one line centred on the page; return the y below it."""
+    width = text_width(draw, text, font)
+    x = (WIDTH - width) // 2
+    draw.text((x, y), text, font=font, fill=fill)
+    box = draw.textbbox((x, y), text, font=font)
+    return box[3] + 4
+
+
+def draw_wrapped(draw, x, y, text, font, max_width, fill=INK, leading=6):
+    """Draw wrapped text in a column; return the y below the last line."""
+    for line in wrap_text(draw, text, font, max_width):
+        draw.text((x, y), line, font=font, fill=fill)
+        box = draw.textbbox((x, y), line, font=font)
+        y = box[3] + leading
     return y
 
 
-def kicker(draw, x, y, text, color=RED):
-    f = font(SANS_BOLD, 15)
-    draw.text((x, y), text, font=f, fill=color)
-    return y + 22
+def draw_rule(draw, y, weight=2):
+    """Draw a full-width horizontal rule; return the y below it."""
+    draw.line([(MARGIN, y), (WIDTH - MARGIN, y)], fill=INK, width=weight)
+    return y + weight + 6
 
 
-def headline(draw, x, y, text, size, max_width, spacing=2):
-    f = font(SERIF, size)
-    lines = wrap(draw, text, f, max_width)
-    for line in lines:
-        draw.text((x, y), line, font=f, fill=INK)
-        y += size + spacing
-    return y
+def draw_double_rule(draw, y):
+    """Draw a heavy rule over a thin rule; return the y below them."""
+    draw.line([(MARGIN, y), (WIDTH - MARGIN, y)], fill=INK, width=4)
+    draw.line([(MARGIN, y + 8), (WIDTH - MARGIN, y + 8)], fill=INK, width=1)
+    return y + 8 + 1 + 8
 
 
-def body(draw, x, y, text, size, max_width):
-    f = font(SANS, size)
-    return draw_wrapped(draw, x, y, text, f, max_width, fill=MUTED, spacing=5)
+def draw_kicker(draw, x, y, text):
+    """Draw a small red uppercase section label; return the y below it."""
+    font = sans_bold(19)
+    draw.text((x, y), text, font=font, fill=RED)
+    box = draw.textbbox((x, y), text, font=font)
+    return box[3] + 8
 
 
-def story(draw, x, y, w, kick, head, head_size, text, body_size=17):
-    y = kicker(draw, x, y, kick)
-    y = headline(draw, x, y, head, head_size, w)
-    y += 6
-    y = body(draw, x, y, text, body_size, w)
-    return y
-
-
-def main():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
-    mx = 36  # margin
-    inner = W - 2 * mx
-
-    # ---- Masthead ----
-    mast = font(SERIF, 76)
-    title = "THE WORLD TODAY"
-    tw = d.textlength(title, font=mast)
-    d.text(((W - tw) / 2, 22), title, font=mast, fill=INK)
-    d.line([(mx, 118), (W - mx, 118)], fill=RULE, width=4)
-    d.line([(mx, 124), (W - mx, 124)], fill=RULE, width=1)
-    date_f = font(SANS_BOLD, 19)
-    date_t = "Friday 4 December 2026"
-    dw = d.textlength(date_t, font=date_f)
-    d.text(((W - dw) / 2, 134), date_t, font=date_f, fill=INK)
-    tag_f = font(SANS, 15)
-    tag = "Five stories  \u2022  One day  \u2022  The world in a single page"
-    tgw = d.textlength(tag, font=tag_f)
-    d.text(((W - tgw) / 2, 162), tag, font=tag_f, fill=MUTED)
-    d.line([(mx, 190), (W - mx, 190)], fill=RULE, width=2)
-
-    # ---- Lead story: Kyiv ----
-    y = 206
-    y = kicker(d, mx, y, "LEAD STORY  \u2022  KYIV")
-    y = headline(d, mx, y, "Kyiv mourns as Russian strikes kill at least 13", 48, inner)
+def draw_lead(draw, y):
+    """Draw the lead story across the full content width."""
+    story = STORIES[0]
+    y = draw_kicker(draw, MARGIN, y, story["kicker"])
+    y = draw_wrapped(draw, MARGIN, y, story["headline"], serif_bold(50),
+                     CONTENT_WIDTH, leading=4)
     y += 4
-    sub = font(SERIF, 26)
-    y = draw_wrapped(d, mx, y,
-                     "Third straight day of daytime attacks \u2014 four dead "
-                     "at Obolon mall; Zelenskyy seeks interceptors",
-                     sub, inner, fill=NAVY, spacing=2)
-    y += 8
-    y = body(d, mx, y,
-             "Russia struck Kyiv on its day of mourning, killing at least 13 "
-             "people in the third straight day of daytime attacks, including "
-             "four at the Obolon shopping mall. President Volodymyr Zelenskyy "
-             "appealed for more interceptor missiles.",
-             18, inner)
-    d.line([(mx, 478), (W - mx, 478)], fill=RULE, width=2)
-
-    # ---- Four more stories ----
-    col_w = (inner - 24) // 2
-    left, right = mx, mx + col_w + 24
-
-    # Row A (y 494)
-    story(d, left, 494, col_w, "UNITED STATES",
-          "Huang admits Nvidia chips were smuggled into China", 30,
-          "Nvidia chief Jensen Huang told a hearing that the company\u2019s "
-          "chips have been smuggled into China, acknowledging the "
-          "black-market trade in its AI hardware.")
-    story(d, right, 494, col_w, "CLIMATE",
-          "Strongest El Ni\u00f1o on record set to shape winter", 30,
-          "The strongest El Ni\u00f1o ever recorded is set to shape winter "
-          "weather around the world, with disruption expected far beyond "
-          "the Pacific.")
-    d.line([(mx, 686), (W - mx, 686)], fill=LIGHT_RULE, width=1)
-
-    # Row B (y 702)
-    story(d, left, 702, col_w, "SOUTH KOREA",
-          "Ex-first lady Kim Keon Hee jailed for five years", 30,
-          "South Korea\u2019s former first lady Kim Keon Hee has been "
-          "sentenced to five years in prison.")
-    story(d, right, 702, col_w, "MARKETS",
-          "Bitcoin\u2019s biggest one-day sell-off in four years", 30,
-          "Bitcoin suffered its biggest single-day sell-off in four years, "
-          "with heavy selling sweeping the crypto market.")
-    d.line([(mx, 856), (W - mx, 856)], fill=RULE, width=2)
-
-    # ---- Closing line ----
-    close_f = font(SERIF_REG, 22)
-    close = "Five stories from Friday 4 December 2026 \u2014 Kyiv, Washington, Seoul and the markets."
-    cw = d.textlength(close, font=close_f)
-    d.text(((W - cw) / 2, 900), close, font=close_f, fill=INK)
-
-    # ---- Footer ----
-    foot_f = font(SANS, 12)
-    foot = "All facts verified against 4 December 2026 reports  \u2022  make.fun bounty news-image-20261204"
-    fw = d.textlength(foot, font=foot_f)
-    d.text(((W - fw) / 2, 998), foot, font=foot_f, fill=MUTED)
-
-    buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
-    png = buf.getvalue()
-    print(f"PNG bytes: {len(png)} (cap 1048576)")
-    assert len(png) <= 1048576, "PNG over 1 MiB cap"
-    assert img.size == (1024, 1024)
-
-    (REPO / "assets").mkdir(parents=True, exist_ok=True)
-    (REPO / "assets" / "entry.png").write_bytes(png)
-    b64 = base64.b64encode(png).decode("ascii")
-    (REPO / "assets" / "entry.png.b64").write_text(b64 + "\n")
-    print(f"Wrote assets/entry.png.b64 ({len(b64)} chars)")
+    y = draw_wrapped(draw, MARGIN, y, story["deck"], serif_bold(26),
+                     CONTENT_WIDTH, fill=BLUE, leading=4)
+    y += 6
+    y = draw_wrapped(draw, MARGIN, y, story["summary"], sans(20),
+                     CONTENT_WIDTH, leading=5)
+    return y + 2
 
 
-if __name__ == "__main__":
-    main()
+def draw_cell(draw, x, y, story, cell_width):
+    """Draw one grid story in a column; return the y below it."""
+    y = draw_kicker(draw, x, y, story["kicker"])
+    y = draw_wrapped(draw, x, y, story["headline"], serif_bold(31),
+                     cell_width, leading=3)
+    y += 2
+    y = draw_wrapped(draw, x, y, story["summary"], sans(19),
+                     cell_width, leading=4)
+    return y
+
+
+def build_page():
+    """Compose the whole front page and return the Pillow image."""
+    image = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
+    draw = ImageDraw.Draw(image)
+
+    y = 20
+    y = draw_centered(draw, y, MASTHEAD, serif_bold(68))
+    y = draw_centered(draw, y + 2, CHINESE_TAG, cjk(22), fill=GREY)
+    y = draw_double_rule(draw, y + 6)
+    y = draw_centered(draw, y, DATE_LINE, sans_bold(30))
+    y = draw_centered(draw, y, TAGLINE, serif(20), fill=GREY)
+    y = draw_rule(draw, y + 4, weight=2)
+
+    y = draw_lead(draw, y + 8)
+    y = draw_rule(draw, y + 2, weight=2)
+
+    gap = 32
+    cell_width = (CONTENT_WIDTH - gap) // 2
+    left_x = MARGIN
+    right_x = MARGIN + cell_width + gap
+
+    row_top = y + 8
+    left_bottom = draw_cell(draw, left_x, row_top, STORIES[1], cell_width)
+    right_bottom = draw_cell(draw, right_x, row_top, STORIES[2], cell_width)
+    row_bottom = max(left_bottom, right_bottom)
+    mid_y = draw_rule(draw, row_bottom + 6, weight=1)
+
+    left_bottom = draw_cell(draw, left_x, mid_y + 6, STORIES[3], cell_width)
+    right_bottom = draw_cell(draw, right_x, mid_y + 6, STORIES[4], cell_width)
+    bottom = max(left_bottom, right_bottom)
+
+    draw.line([(MARGIN, bottom + 8), (WIDTH - MARGIN, bottom + 8)],
+              fill=INK, width=2)
+    footer = ("Five stories from Friday 4 December 2026: Kyiv, "
+              "Washington, Seoul and the markets.")
+    footer_y = bottom + 16
+    footer_end = draw_centered(draw, footer_y, footer, serif(21))
+    credit = "All facts checked against 4 December 2026 reports  -  " \
+             "make.fun bounty news-image-20261204"
+    draw_centered(draw, footer_end + 4, credit, sans(15), fill=GREY)
+
+    return image
+
+
+def render_entry(output_path):
+    """Build the page, save it as PNG, and report its size and sha256."""
+    image = build_page()
+    folder = os.path.dirname(os.path.abspath(output_path))
+    os.makedirs(folder, exist_ok=True)
+    image.save(output_path, format="PNG")
+    with open(output_path, "rb") as handle:
+        data = handle.read()
+    return {
+        "path": output_path,
+        "width": image.width,
+        "height": image.height,
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
