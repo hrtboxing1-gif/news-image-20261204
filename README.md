@@ -22,9 +22,10 @@ https://make.fun/c/news-image-20261204/
 
 ## How to run it
 
-Run the program from the repository root with Python 3 and Pillow
-installed, for example with the command python3 main.py. It writes the
-front page to out/entry.png. Set MAKEFUN_OUTPUT_DIR to choose another
+Run the program from anywhere with Python 3 and no extra packages,
+for example with the command python3 main.py. It decodes the front page
+stored as base64 in assets/entry.png.b64 and writes it to out/entry.png,
+using only the standard library. Set MAKEFUN_OUTPUT_DIR to choose another
 output folder. The program needs no network and reads no clock and no
 random numbers, so running it twice writes byte-identical output.
 
